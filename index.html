@@ -6,6 +6,21 @@
 <title>Video Lessons</title>
 <link rel="icon" type="image/png" href="paw.png">
 <link rel="stylesheet" href="style.css">
+<style>
+/* Questions sit below the video so the picture stays visible. Kept in this file so one upload updates it. */
+#stage { aspect-ratio: auto; display: flex; flex-direction: column; max-width: calc(52vh * 16 / 9); margin: 0 auto; }   /* keeps video + question on one screen */
+#vwrap { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; flex: 0 0 auto; }
+#vwrap #player { position: absolute; inset: 0; width: 100%; height: 100%; }
+#bar { background: var(--surface); border-top: 1px solid var(--line); padding: .35rem .6rem; flex: 0 0 auto; }
+#overlay { position: static; display: block; z-index: auto; background: var(--surface); color: var(--ink); padding: .9rem 1.1rem; max-height: 50vh; overflow-y: auto; border-top: 3px solid var(--accent); flex: 0 0 auto; }
+#overlay[hidden] { display: none; }
+#overlay .panel { background: transparent; border-radius: 0; padding: 0; width: auto; max-width: 720px; margin: 0 auto; max-height: none; overflow: visible; }
+#overlay .panel img { max-height: 28vh; }
+#stage:fullscreen { max-width: none; margin: 0; }
+#stage:-webkit-full-screen { max-width: none; margin: 0; }
+#stage:fullscreen #vwrap { aspect-ratio: auto; flex: 1 1 0; min-height: 0; }
+#stage:-webkit-full-screen #vwrap { aspect-ratio: auto; flex: 1 1 0; min-height: 0; }
+</style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -26,7 +41,8 @@
 
   <section id="app" hidden>
     <div id="stage">
-      <div id="player"></div>
+      <div id="vwrap"><div id="player"></div></div>
+      <div id="bar"><button class="small" id="back10">&#8634; Back 10 seconds</button></div>
       <div id="overlay" hidden><div class="panel" id="panel"></div></div>
       <div id="fsGate" hidden><p><strong>This assignment is watched in full screen.</strong></p><p class="small">The video pauses if you leave full screen, and your teacher can see it.</p><button class="primary" id="fsBtn">Go full screen</button></div>
     </div>
@@ -154,9 +170,10 @@ function show(it) {
   p.innerHTML = h;
   if (it.type === 'open' && requireFS && inFS()) { fsSuppress = true; exitFS(); }
   $('overlay').hidden = false;
+  try { $('overlay').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
   const go = $('go');
   if (it.type === 'mc') p.addEventListener('change', () => { go.disabled = !p.querySelector('input:checked'); });
-  if (it.type === 'open') $('txt').addEventListener('input', e => { go.disabled = !e.target.value.trim(); });
+  if (it.type === 'open') { $('txt').value = drafts[it.id] || ''; go.disabled = !$('txt').value.trim(); $('txt').addEventListener('input', e => { drafts[it.id] = e.target.value; go.disabled = !e.target.value.trim(); }); }
   go.onclick = () => {
     if (it.type === 'note') answers[it.id] = true;
     else if (it.type === 'mc') answers[it.id] = [...p.querySelectorAll('input:checked')].map(i => Number(i.value));
@@ -174,6 +191,14 @@ function save(final) {
     .catch(e => { if (!final) $('status').innerHTML = '<span class="err">Could not save your last answer (' + esc(e.message) + '). Keep going; it will save with the next one.</span>'; else throw e; });
 }
 
+const drafts = {};
+$('back10').onclick = () => {
+  if (!ready || submitted) return;
+  if (current) { $('overlay').hidden = true; current = null; fsSuppress = false; }   // close an open question so the student can rewatch; it returns when the video reaches it again
+  if (finished) { finished = false; $('finish').hidden = true; }
+  player.seekTo(Math.max(0, player.getCurrentTime() - 10), true);
+  player.playVideo();
+};
 function roundedRates() { const o = {}; Object.keys(rates).forEach(k => o[k] = Math.round(rates[k])); return o; }
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
 const inFS = () => !!fsEl();

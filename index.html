@@ -11,6 +11,8 @@
 #stage { aspect-ratio: auto; display: flex; flex-direction: column; max-width: calc(52vh * 16 / 9); margin: 0 auto; }   /* keeps video + question on one screen */
 #vwrap { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; flex: 0 0 auto; }
 #vwrap #player { position: absolute; inset: 0; width: 100%; height: 100%; }
+#vshield { position: absolute; inset: 0; z-index: 4; background: transparent; cursor: not-allowed; }
+#vshield[hidden] { display: none; }
 #bar { background: var(--surface); border-top: 1px solid var(--line); padding: .35rem .6rem; flex: 0 0 auto; }
 #overlay { position: static; display: block; z-index: auto; background: var(--surface); color: var(--ink); padding: .9rem 1.1rem; max-height: 50vh; overflow-y: auto; border-top: 3px solid var(--accent); flex: 0 0 auto; }
 #overlay[hidden] { display: none; }
@@ -41,7 +43,7 @@
 
   <section id="app" hidden>
     <div id="stage">
-      <div id="vwrap"><div id="player"></div></div>
+      <div id="vwrap"><div id="player"></div><div id="vshield" hidden></div></div>
       <div id="bar"><button class="small" id="back10">&#8634; Back 10 seconds</button></div>
       <div id="overlay" hidden><div class="panel" id="panel"></div></div>
       <div id="fsGate" hidden><p><strong>This assignment is watched in full screen.</strong></p><p class="small">The video pauses if you leave full screen, and your teacher can see it.</p><button class="primary" id="fsBtn">Go full screen</button></div>
@@ -91,13 +93,20 @@ startSignIn($('gbtn'), async prof => {
       playerVars: { rel: 0, modestbranding: 1, fs: 0, disablekb: 1, playsinline: 1, start: Math.floor(furthest) },
       events: {
         onReady: () => { ready = true; setInterval(tick, 200); updateStatus(); },
-        onStateChange: e => { if (e.data === 0) finish(); },
+        onStateChange: onPlayerState,
         onPlaybackRateChange: () => clampSpeed(),
         onError: () => { $('status').innerHTML = '<span class="err">This video cannot be played here (the owner may have disabled embedding). Tell your teacher.</span>'; }
       }
     });
   } catch (e) { $('wait').hidden = true; $('msg').textContent = e.message; }
 });
+
+// While a question is open the video stays paused: any attempt to play is undone, and a shield blocks clicks on the video and its controls.
+function onPlayerState(e) {
+  if (e.data === 1 && current && !submitted) { player.pauseVideo(); return; }
+  if (e.data === 0) finish();
+}
+function lockVideo(on) { $('vshield').hidden = !on; }
 
 function clampSpeed() {
   if (!player || !player.getPlaybackRate || player.getPlaybackRate() <= maxSpeed + 0.001) return;
@@ -127,6 +136,7 @@ function tick() {
       rates[rk] = (rates[rk] || 0) + dt;
     }
   }
+  if (ready && current && !submitted && player.getPlayerState() === 1) player.pauseVideo();   // backstop in case a play slips through
   if (!ready || current || submitted) return;
   if (requireFS && !fsDone && !inFS()) { if (player.getPlayerState() === 1) player.pauseVideo(); $('fsGate').hidden = false; return; }
   clampSpeed();
@@ -167,8 +177,10 @@ function show(it) {
     h = '<h3>Question</h3><p>' + escBr(it.prompt) + '</p>' + img +
       '<textarea id="txt" rows="5" placeholder="Type your answer"></textarea><p><button class="primary" id="go" disabled>Submit answer</button></p>';
   }
+  h += '<p class="small muted" style="margin:.6rem 0 0">The video is paused while you answer. To rewatch, use Back 10 seconds.</p>';
   p.innerHTML = h;
   if (it.type === 'open' && requireFS && inFS()) { fsSuppress = true; exitFS(); }
+  lockVideo(true);
   $('overlay').hidden = false;
   try { $('overlay').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
   const go = $('go');
@@ -180,7 +192,7 @@ function show(it) {
     else answers[it.id] = $('txt').value.trim();
     save(false);
     fsSuppress = false;
-    $('overlay').hidden = true; current = null; updateStatus();
+    $('overlay').hidden = true; current = null; lockVideo(false); updateStatus();
     if (finished) finish(); else player.playVideo();
   };
 }
@@ -194,7 +206,7 @@ function save(final) {
 const drafts = {};
 $('back10').onclick = () => {
   if (!ready || submitted) return;
-  if (current) { $('overlay').hidden = true; current = null; fsSuppress = false; }   // close an open question so the student can rewatch; it returns when the video reaches it again
+  if (current) { $('overlay').hidden = true; current = null; fsSuppress = false; lockVideo(false); }   // close an open question so the student can rewatch; it returns when the video reaches it again
   if (finished) { finished = false; $('finish').hidden = true; }
   player.seekTo(Math.max(0, player.getCurrentTime() - 10), true);
   player.playVideo();
